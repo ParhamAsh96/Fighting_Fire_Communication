@@ -1,7 +1,8 @@
 package grid
 
-import "fmt"
-
+import (
+    "fmt"
+)
 const GridSize = 20
 
 type Cell struct {
@@ -33,4 +34,33 @@ func PrintGrid(grid Grid) {
         fmt.Println()
     }
     fmt.Println()
+}
+
+// SpreadAndGrowFires increases fire intensity if no truck is nearby.
+func (g Grid) SpreadAndGrowFires() {
+    for i := 0; i < GridSize; i++ {
+        for j := 0; j < GridSize; j++ {
+            if g[i][j].FireIntensity > 0 {
+                // Check if a truck is nearby (within 1 cell in any direction)
+                if !g.isTruckNearby(i, j) {
+                    g[i][j].FireIntensity++
+                }
+            }
+        }
+    }
+}
+
+func (g Grid) isTruckNearby(x, y int) bool {
+    for dx := -1; dx <= 1; dx++ {
+        for dy := -1; dy <= 1; dy++ {
+            nx := x + dx
+            ny := y + dy
+            if nx >= 0 && nx < GridSize && ny >= 0 && ny < GridSize {
+                if g[nx][ny].HasTruck {
+                    return true
+                }
+            }
+        }
+    }
+    return false
 }

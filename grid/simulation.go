@@ -1,0 +1,67 @@
+package grid
+
+import (
+    "fmt"
+    "math/rand"
+    "time"
+)
+
+type Simulation struct {
+    Grid    Grid
+    Trucks  []Firetruck
+    Water   *WaterSupply
+    Step    int
+    Running bool
+	Delay   time.Duration
+}
+
+func NewSimulation(numTrucks int, delay time.Duration) *Simulation {
+    rand.Seed(time.Now().UnixNano())
+    g := InitializeGrid()
+    ws := NewWaterSupply()
+    trucks := InitializeTrucks(numTrucks, g)
+
+    return &Simulation{
+        Grid:   g,
+        Trucks: trucks,
+        Water:  ws,
+        Delay:  delay,
+    }
+}
+
+func (s *Simulation) StepOnce() {
+    fmt.Printf("\n--- Step %d ---\n", s.Step)
+
+    // Ignite random fires
+    s.Grid.IgniteRandomFires()
+
+    // Move trucks randomly and extinguish fires
+    directions := []string{"N", "S", "E", "W"}
+    for i := range s.Trucks {
+        dir := directions[rand.Intn(len(directions))]
+        s.Trucks[i].Move(dir, s.Grid)
+        s.Trucks[i].ExtinguishFire(s.Grid, s.Water)
+    }
+
+    // Spread fires and reset water
+    s.Grid.SpreadAndGrowFires()
+    s.Water.Reset()
+
+    // Print grid
+    PrintGrid(s.Grid)
+
+    s.Step++
+}
+
+func (s *Simulation) Run(steps int) {
+    for i := 0; i < steps; i++ {
+        s.StepOnce()
+        time.Sleep(s.Delay)
+
+        // Deploy trucks after first few fires have started
+        if i == 5 && len(s.Trucks) == 0 {
+            s.Trucks = InitializeTrucks(2, s.Grid)
+            fmt.Println("🚒 Firetrucks deployed!")
+        }
+    }
+}

@@ -1,17 +1,23 @@
 package grid
 
 import (
-    "fmt"
     "math/rand"
 )
 
+func (g Grid) StartFireAt(x, y int, intensity int) {
+    if x >= 0 && x < GridSize && y >= 0 && y < GridSize {
+        g[x][y].FireIntensity = intensity
+    }
+}
+
 // IgniteRandomFire randomly ignites a fire on an empty cell
-func IgniteRandomFire(grid Grid) {
-    x := rand.Intn(GridSize)
-    y := rand.Intn(GridSize)
-    if grid[x][y].FireIntensity == 0 {
-        grid[x][y].FireIntensity = 1
-        fmt.Printf("Fire ignited at (%d,%d)\n", x, y)
+func (g Grid) IgniteRandomFires() {
+    if rand.Float64() < 0.1 { // 10% chance to start a fire each step
+        x := rand.Intn(GridSize)
+        y := rand.Intn(GridSize)
+        if g[x][y].FireIntensity == 0 {
+            g[x][y].FireIntensity = 1
+        }
     }
 }
 

@@ -48,3 +48,20 @@ func (t *Firetruck) Move(direction string, g Grid) {
     // Update grid with new position
     g[t.X][t.Y].HasTruck = true
 }
+
+
+func (t *Firetruck) ExtinguishFire(g Grid, ws *WaterSupply) {
+    cell := &g[t.X][t.Y]
+    if cell.FireIntensity > 0 {
+        waterNeeded := cell.FireIntensity
+        waterGiven := ws.RequestWater(waterNeeded)
+        cell.FireIntensity -= waterGiven
+        if cell.FireIntensity < 0 {
+            cell.FireIntensity = 0
+        }
+        if waterGiven > 0 {
+            println("Truck", t.ID, "used", waterGiven, "units of water at", t.X, t.Y)
+        }
+    }
+}
+

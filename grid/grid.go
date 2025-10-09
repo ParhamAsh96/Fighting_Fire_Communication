@@ -23,7 +23,9 @@ func InitializeGrid() Grid {
 func PrintGrid(grid Grid) {
     for i := 0; i < GridSize; i++ {
         for j := 0; j < GridSize; j++ {
-            if grid[i][j].HasTruck {
+            if grid[i][j].HasTruck && grid[i][j].FireIntensity > 0 {
+                fmt.Print("🔥 ") // Truck is on fire
+            } else if grid[i][j].HasTruck {
                 fmt.Print("T ")
             } else if grid[i][j].FireIntensity > 0 {
                 fmt.Print("F ")

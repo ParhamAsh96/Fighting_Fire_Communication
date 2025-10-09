@@ -24,18 +24,17 @@ func PrintGrid(grid Grid) {
     for i := 0; i < GridSize; i++ {
         for j := 0; j < GridSize; j++ {
             if grid[i][j].HasTruck && grid[i][j].FireIntensity > 0 {
-                fmt.Print("🔥 ") // Truck is on fire
+                fmt.Print("🧯 ") // Truck is on fire
             } else if grid[i][j].HasTruck {
-                fmt.Print("T ")
+                fmt.Print("🚒 ")
             } else if grid[i][j].FireIntensity > 0 {
-                fmt.Print("F ")
+                fmt.Print("🔥 ")
             } else {
-                fmt.Print(". ")
+                fmt.Print(".  ")
             }
         }
         fmt.Println()
     }
-    fmt.Println()
 }
 
 // SpreadAndGrowFires increases fire intensity if no truck is nearby.

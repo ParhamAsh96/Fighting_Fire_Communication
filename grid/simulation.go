@@ -56,6 +56,7 @@ func (s *Simulation) StepOnce() {
 func (s *Simulation) Run(steps int) {
     for i := 0; i < steps; i++ {
         s.StepOnce()
+		s.printSummary()
         time.Sleep(s.Delay)
 
         // Deploy trucks after first few fires have started
@@ -64,4 +65,23 @@ func (s *Simulation) Run(steps int) {
             fmt.Println("🚒 Firetrucks deployed!")
         }
     }
+}
+
+
+func (s *Simulation) printSummary() {
+    fires := 0
+    trucksOnFire := 0
+    for i := 0; i < GridSize; i++ {
+        for j := 0; j < GridSize; j++ {
+            cell := s.Grid[i][j]
+            if cell.FireIntensity > 0 {
+                fires++
+                if cell.HasTruck {
+                    trucksOnFire++
+                }
+            }
+        }
+    }
+    fmt.Printf("🔥 Fires: %d | 🚒 Trucks on fire: %d | 💧 Water left: %d\n",
+        fires, trucksOnFire, s.Water.Remaining)
 }

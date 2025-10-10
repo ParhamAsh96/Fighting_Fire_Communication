@@ -1,31 +1,35 @@
 package grid
 
-
+import (
+    "fmt"
+    "fighting_fire_communication/network"
+)
 
 type Firetruck struct {
-    ID int
-    X  int
-    Y  int
+    ID      int
+    X       int
+    Y       int
+    MsgChan chan string // <-- add this field so the connection can send messages
 }
 
-// InitializeTrucks creates a few firetrucks at random or fixed positions
+// InitializeTrucks creates a few firetrucks at fixed center position
 func InitializeTrucks(num int, g Grid) []Firetruck {
     center := GridSize / 2
     trucks := make([]Firetruck, num)
     for i := 0; i < num; i++ {
         trucks[i] = Firetruck{ID: i + 1, X: center, Y: center}
+        trucks[i].StartConnection() // <-- start TCP connection immediately
     }
     g[center][center].HasTruck = true
     return trucks
 }
 
+// Firetruck movement logic
 func (t *Firetruck) Move(direction string, g Grid) {
-    // If the truck is already on a fire, don't move
     if g[t.X][t.Y].FireIntensity > 0 {
-        return
+        return // stay and extinguish
     }
 
-    // Clear old position
     g[t.X][t.Y].HasTruck = false
 
     switch direction {
@@ -47,11 +51,10 @@ func (t *Firetruck) Move(direction string, g Grid) {
         }
     }
 
-    // Update grid
     g[t.X][t.Y].HasTruck = true
 }
 
-
+// Fire extinguishing + communication
 func (t *Firetruck) ExtinguishFire(g Grid, ws *WaterSupply) {
     cell := &g[t.X][t.Y]
     if cell.FireIntensity > 0 {
@@ -62,8 +65,23 @@ func (t *Firetruck) ExtinguishFire(g Grid, ws *WaterSupply) {
             cell.FireIntensity = 0
         }
         if waterGiven > 0 {
-            println("Truck", t.ID, "used", waterGiven, "units of water at", t.X, t.Y)
+            msg := fmt.Sprintf("Truck %d used %d water at (%d,%d)", t.ID, waterGiven, t.X, t.Y)
+            fmt.Println(msg)
+            // 🔵 Send a message to the pump
+            if t.MsgChan != nil {
+                t.MsgChan <- msg
+            }
         }
     }
 }
 
+// TCP connection setup
+func (t *Firetruck) StartConnection() {
+    t.MsgChan = make(chan string)
+    go func() {
+        err := network.StartTruck("localhost:9000", t.MsgChan)
+        if err != nil {
+            fmt.Println("❌ Truck", t.ID, "connection error:", err)
+        }
+    }()
+}

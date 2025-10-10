@@ -26,7 +26,7 @@ func main() {
         }()
 
         // Send some test messages every second
-        for i := 0; i < 5; i++ {
+        for i := 0; ; i++ {
             msgChan <- fmt.Sprintf("Truck status report %d", i+1)
             time.Sleep(1 * time.Second)
         }

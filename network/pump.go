@@ -1,38 +1,36 @@
 package network
 
 import (
-    "bufio"
-    "fmt"
-    "net"
+	"fmt"
+	"log"
+
+	"github.com/nats-io/nats.go"
 )
 
-// StartPumpServer runs a TCP server (water pump)
-func StartPumpServer(address string) error {
-    listener, err := net.Listen("tcp", address)
-    if err != nil {
-        return fmt.Errorf("failed to start server: %v", err)
-    }
-    fmt.Println("💧 Pump server running on", address)
+// StartPumpServer starts a NATS server and listens for water requests
+func StartPumpServer() error {
+	// Connect to the NATS server
+	nc, err := nats.Connect("nats://localhost:4222")
+	if err != nil {
+		return fmt.Errorf("failed to connect to NATS server: %v", err)
+	}
+	defer nc.Close() // Ensure the connection is closed when the function exits
 
-    for {
-        conn, err := listener.Accept()
-        if err != nil {
-            fmt.Println("❌ Accept error:", err)
-            continue
-        }
-        go handleConnection(conn)
-    }
-}
+	// Subscribe to the "water_request" subject (channel)
+	_, err = nc.Subscribe("water_request", func(m *nats.Msg) {
+		// Handle the incoming message from the truck
+		fmt.Printf("💧 Received request: %s\n", string(m.Data))
 
-func handleConnection(conn net.Conn) {
-    defer conn.Close()
-    fmt.Println("🚒 Connected:", conn.RemoteAddr())
+		// Respond with an acknowledgment
+		response := fmt.Sprintf("💧 Pump ack: %s", m.Data)
+		m.Respond([]byte(response)) // Send response back to the truck
+	})
 
-    scanner := bufio.NewScanner(conn)
-    for scanner.Scan() {
-        msg := scanner.Text()
-        fmt.Println("📨 Received from truck:", msg)
-        conn.Write([]byte("💧 Pump ack: " + msg + "\n"))
-    }
-    fmt.Println("❎ Disconnected:", conn.RemoteAddr())
+	// Check if there is an error with the subscription
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// Block the function to keep the server running and listening for messages indefinitely
+	select {}
 }

@@ -1,33 +1,33 @@
 package network
 
 import (
-    "bufio"
-    "fmt"
-    "net"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/nats-io/nats.go"
 )
 
-// StartTruck connects to the pump and sends messages from a channel
-func StartTruck(pumpAddress string, msgChan <-chan string) error {
-    conn, err := net.Dial("tcp", pumpAddress)
-    if err != nil {
-        return fmt.Errorf("failed to connect: %v", err)
-    }
-    defer conn.Close()
+// StartTruck sends water requests to the pump via NATS
+func StartTruck(truckID string, msgChan <-chan string) error {
+	// Connect to the NATS server
+	nc, err := nats.Connect("nats://localhost:4222")
+	if err != nil {
+		return fmt.Errorf("failed to connect to NATS server: %v", err)
+	}
+	defer nc.Close() // Ensure the connection is closed when the function exits
 
-    fmt.Println("🚒 Connected to pump at", pumpAddress)
+	// Send a water request to the "water_request" subject
+	for msg := range msgChan {
+		response, err := nc.Request("water_request", []byte(msg), 2*time.Second)
+		if err != nil {
+			log.Printf("[%s] failed to send water request: %v", truckID, err)
+			return err
+		}
 
-    // Read responses from pump
-    go func() {
-        scanner := bufio.NewScanner(conn)
-        for scanner.Scan() {
-            fmt.Println("📥 Pump says:", scanner.Text())
-        }
-    }()
+		// Print the response from the pump
+		fmt.Printf("[%s] received response: %s\n", truckID, string(response.Data))
+	}
 
-    // Send outgoing messages
-    for msg := range msgChan {
-        conn.Write([]byte(msg + "\n"))
-    }
-
-    return nil
+	return nil
 }

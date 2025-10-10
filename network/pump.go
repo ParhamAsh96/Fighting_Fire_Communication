@@ -31,7 +31,7 @@ func handleConnection(conn net.Conn) {
     scanner := bufio.NewScanner(conn)
     for scanner.Scan() {
         msg := scanner.Text()
-        fmt.Println("📨 Received:", msg)
+        fmt.Println("📨 Received from truck:", msg)
         conn.Write([]byte("💧 Pump ack: " + msg + "\n"))
     }
     fmt.Println("❎ Disconnected:", conn.RemoteAddr())

@@ -4,30 +4,29 @@ import (
     "bufio"
     "fmt"
     "net"
-    "time"
 )
 
-// StartTruck connects to the pump and sends messages
-func StartTruck(pumpAddress string) error {
+// StartTruck connects to the pump and sends messages from a channel
+func StartTruck(pumpAddress string, msgChan <-chan string) error {
     conn, err := net.Dial("tcp", pumpAddress)
     if err != nil {
         return fmt.Errorf("failed to connect: %v", err)
     }
     defer conn.Close()
 
-    fmt.Println("🚒 Truck connected to pump at", pumpAddress)
+    fmt.Println("🚒 Connected to pump at", pumpAddress)
 
+    // Read responses from pump
     go func() {
         scanner := bufio.NewScanner(conn)
         for scanner.Scan() {
-            fmt.Println("📥 From pump:", scanner.Text())
+            fmt.Println("📥 Pump says:", scanner.Text())
         }
     }()
 
-    for i := 0; i < 5; i++ {
-        msg := fmt.Sprintf("firetruck report %d\n", i+1)
-        conn.Write([]byte(msg))
-        time.Sleep(2 * time.Second)
+    // Send outgoing messages
+    for msg := range msgChan {
+        conn.Write([]byte(msg + "\n"))
     }
 
     return nil

@@ -59,8 +59,9 @@ fighting_fire_communication/
 
 To run NATS as a Docker container, execute the following command:
 
+```bash
 docker run -p 4222:4222 nats:latest
-
+```
 
 This will start the NATS server on port 4222. Once this is running, your pump and truck clients will be able to communicate using NATS.
 

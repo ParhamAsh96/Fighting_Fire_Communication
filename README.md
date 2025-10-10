@@ -1,6 +1,6 @@
 # 🔥 Fighting Forest Fires Simulation Comminucation
 
-Simulate firetrucks battling forest fires on a **20×20 grid** in Go. Trucks communicate with a **central pump** via TCP to request water and fight fires autonomously.
+Simulate firetrucks battling forest fires on a **20×20 grid** in Go. Trucks communicate with a **central pump** via NATS to request water and fight fires autonomously.
 
 ---
 
@@ -21,7 +21,7 @@ Simulate firetrucks battling forest fires on a **20×20 grid** in Go. Trucks com
   * Shared per timestep            
   * Trucks request water from pump             
   * Only available water granted; resets each step         
-* **TCP Communication**          
+* **NATS Communication**          
 
   * Pump acknowledges water requests            
   * Trucks report actions automatically          
@@ -53,15 +53,27 @@ fighting_fire_communication/
 
 ## 🏃‍♂️ Running the Project
 
-### 1️⃣ Start Pump
+
+🏃‍♂️ Running the Project
+1️⃣ Start NATS Server (with Docker)
+
+To run NATS as a Docker container, execute the following command:
+
+docker run -p 4222:4222 nats:latest
+
+
+This will start the NATS server on port 4222. Once this is running, your pump and truck clients will be able to communicate using NATS.
+
+
+### 2️⃣ Start Pump(NATS-based)
 
 ```bash
 go run . pump
 ```
 
-Starts the **TCP pump server** for trucks to connect.
+Starts the **NATS pump server** for trucks to connect.
 
-### 2️⃣ Run Truck Clients (Optional)
+### 3️⃣ Run Truck Clients (Optional)
 
 ```bash
 go run . truck
@@ -69,7 +81,7 @@ go run . truck
 
 Sends messages to the pump manually (for testing).
 
-### 3️⃣ Run Simulation
+### 4️⃣ Run Simulation
 
 ```bash
 go run .
@@ -98,7 +110,7 @@ go run .
 
 ## 🚀 Next Steps
 
-* Implement **NATS messaging** for distributed communication
+* Implement **NATS Publish-Subscribe Channels**
 * Add **Lamport timestamps** to ensure fair water distribution
 * Design **truck coordination strategies**
 

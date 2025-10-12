@@ -9,6 +9,7 @@ import (
 )
 
 func main() {
+	// Start pump server if the argument "pump" is passed
 	if len(os.Args) > 1 && os.Args[1] == "pump" {
 		if err := network.StartPumpServer(); err != nil {
 			fmt.Println("❌ Pump server error:", err)
@@ -16,6 +17,7 @@ func main() {
 		return
 	}
 
+	// Start trucks if the argument "truck" is passed
 	if len(os.Args) > 1 && os.Args[1] == "truck" {
 		msgChan := make(chan string)
 
@@ -38,7 +40,21 @@ func main() {
 		// Note: Code after the infinite loop is unreachable
 	}
 
-	// Default mode: Run the local grid simulation (no change here)
+	// Default mode: Run the local grid simulation
+	go runFireUpdatePublisher() // Run fire updates in a separate goroutine
+
 	sim := grid.NewSimulation(8, 700*time.Millisecond)
 	sim.Run(100)
+}
+
+// runFireUpdatePublisher simulates fire updates and publishes them to NATS
+func runFireUpdatePublisher() {
+	// Use the `network` package to publish fire updates
+	for {
+		err := network.PublishFireUpdates(10, 15, 3) // Example fire update (location, intensity)
+		if err != nil {
+			fmt.Println("❌ Error sending fire update:", err)
+		}
+		time.Sleep(5 * time.Second)
+	}
 }

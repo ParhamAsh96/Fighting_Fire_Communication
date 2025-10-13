@@ -97,13 +97,13 @@ go run .
 ## ⏱ Simulation Example
 
 ```
-. . . . . . . . . . 
-. . . . F . . . . . 
-. . . 🚒 . . . . . 
-. . . . . . . . . . 
+. . . . .. . . . . . 
+. . . . 🔥 . . . . . 
+. . . 🚒 . . . . . . 
+. . . . .. . . . . . 
 ```
 
-* `F` = fire
+* `🔥` = fire
 * `🚒` = truck
 * Trucks stop on fire and report water usage to pump
 

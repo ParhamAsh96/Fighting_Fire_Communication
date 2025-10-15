@@ -1,7 +1,9 @@
 package network
 
 import (
+	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/nats-io/nats.go"
 )
@@ -57,4 +59,69 @@ for raw := range msgChan {
 }
 
     return nil
+}
+
+func requestWaterWithMutex(nc *nats.Conn, truckID string, clock *Lamport) bool {
+	// Step 1: Increase our clock because we're about to SEND a message
+	ts := clock.TickSend()
+	
+	// Step 2: Create the water request with our timestamp
+	req := WaterRequest{
+		TruckID:   truckID,
+		Lamport:   ts, // Our current logical time
+		MessageID: fmt.Sprintf("%s-%d", truckID, time.Now().UnixNano()), // Unique ID for this request
+	}
+	
+	// Step 3: Convert to JSON
+	data, _ := json.Marshal(req)
+	
+	// Step 4: Print so we can see what's happening
+	fmt.Printf("[%s] Requesting water (L=%d)\n", truckID, ts)
+	
+	// Step 5: Send request to pump and WAIT for response
+	// nc.Request() sends a message and waits for a reply (max 5 seconds)
+	resp, err := nc.Request("water_request", data, 5*time.Second)
+	if err != nil {
+		clock.TickRecv(0) // Still advance our clock even if it failed
+		return false      // Request failed
+	}
+	
+	// Step 6: Parse the pump's response
+	var pumpResp PumpResponse
+	if err := json.Unmarshal(resp.Data, &pumpResp); err != nil {
+		clock.TickRecv(0)
+		return false
+	}
+	
+	// Step 7: Update our clock (we RECEIVED a message from pump)
+	clock.TickRecv(pumpResp.Lamport)
+	
+	// Step 8: Did we get immediate access?
+	if pumpResp.Granted {
+		// YES! Water is ours right now!
+		fmt.Printf("[%s] Water granted immediately (L=%d)\n", truckID, ts)
+		return true
+	} else {
+		// NO! We're in the queue, must wait for our turn
+		fmt.Printf("[%s] Waiting in queue (L=%d)\n", truckID, ts)
+		
+		// Step 9: Subscribe to our PERSONAL notification channel
+		// When it's our turn, pump will send a message to "water_grant.Truck1" (or whatever our ID is)
+		sub, _ := nc.SubscribeSync(fmt.Sprintf("water_grant.%s", truckID))
+		
+		// Step 10: WAIT for that notification (max 10 seconds)
+		// This is a BLOCKING call - we stop here until we get the message
+		msg, err := sub.NextMsg(10 * time.Second)
+		if err != nil {
+			return false // Timeout! Something went wrong
+		}
+		
+		// Step 11: We got the notification! Parse it
+		var grant PumpResponse
+		json.Unmarshal(msg.Data, &grant)
+		clock.TickRecv(grant.Lamport) // Update our clock
+		
+		fmt.Printf("[%s] Water granted from queue\n", truckID)
+		return true // Now we can use water!
+	}
 }

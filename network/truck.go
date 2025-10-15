@@ -125,3 +125,29 @@ func requestWaterWithMutex(nc *nats.Conn, truckID string, clock *Lamport) bool {
 		return true // Now we can use water!
 	}
 }
+
+func releaseWater(nc *nats.Conn, truckID string, clock *Lamport) {
+	// Step 1: Increase our clock (we're about to SEND)
+	ts := clock.TickSend()
+	
+	// Step 2: Create the release message
+	release := struct {
+		TruckID string `json:"truckId"`
+		Lamport int    `json:"lamport"`
+	}{
+		TruckID: truckID,
+		Lamport: ts, // Our current logical time
+	}
+	
+	// Step 3: Convert to JSON
+	data, _ := json.Marshal(release)
+	
+	// Step 4: Print so we can see what's happening
+	fmt.Printf("[%s] Releasing water (L=%d)\n", truckID, ts)
+	
+	// Step 5: Send the release message to pump
+	// We don't really need to wait for response here, but it's good practice
+	nc.Request("water_release", data, 2*time.Second)
+	
+	// Now the pump knows we're done and can give water to the next truck!
+}

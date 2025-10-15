@@ -1,11 +1,112 @@
 package network
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
+	"sort"
+	"sync"
 
 	"github.com/nats-io/nats.go"
 )
+
+// WaterRequest is the message format that trucks send to the pump when they want to use water
+type WaterRequest struct {
+	TruckID   string `json:"truckId"`   	// Which truck is asking (e.g., "Truck1")
+	Lamport   int    `json:"lamport"`   	// The truck's logical timestamp
+	MessageID string `json:"messageId"` 	// A unique ID for this specific request
+}
+
+// PumpResponse is what the pump sends back to trucks
+type PumpResponse struct {
+	Msg     string `json:"msg"`     	// A text message (like "Request processed")
+	Lamport int    `json:"lamport"` 	// The pump's logical timestamp
+	Granted bool   `json:"granted"` 	// true = you can use water now, false = wait in queue
+}
+
+// Pump is the "brain" that manages the shared water supply
+// It keeps track of who's waiting and who's using water
+type Pump struct {
+	clock        *Lamport         		// The pump's own Lamport clock
+	requestQueue []WaterRequest   		// List of trucks waiting for water (sorted by timestamp)
+	currentUser  string           		// The truck ID that's currently using water (empty "" means nobody)
+	mu           sync.Mutex       		// A lock to prevent two functions from changing the queue at the same time
+	nc           *nats.Conn       		// The NATS connection (so we can send messages)
+}
+
+// NewPump creates a new pump with an empty queue and no current user
+func NewPump() *Pump {
+	return &Pump{
+		clock:        NewLamport(),      // Create a new Lamport clock starting at 0
+		requestQueue: []WaterRequest{},  // Start with empty queue (no one waiting)
+		currentUser:  "",                // Nobody using water yet
+	}
+}
+
+func (p *Pump) handleWaterRequest(m *nats.Msg) {
+	// Step 1: Parse the incoming message from JSON into a WaterRequest struct
+	var req WaterRequest
+	if err := json.Unmarshal(m.Data, &req); err != nil {
+		return // If we can't parse it, just ignore this message
+	}
+
+	// Step 2: Update our Lamport clock because we RECEIVED a message
+	// (Lamport rule: when you receive, take max of your time and their time, then add 1)
+	p.clock.TickRecv(req.Lamport)
+	
+	// Step 3: Print so we can see what's happening
+	fmt.Printf("💧 Received request from %s (L=%d)\n", req.TruckID, req.Lamport)
+
+	// Step 4: LOCK! From here until Unlock(), no other function can change the queue
+	// This is critical because multiple trucks might send requests at the same time
+	p.mu.Lock()
+	
+	// Step 5: Add this request to the END of our queue
+	p.requestQueue = append(p.requestQueue, req)
+	
+	// Step 6: Sort the queue by Lamport timestamp (smallest/earliest first)
+	// This ensures FAIRNESS - whoever asked first (logically) goes first
+	sort.Slice(p.requestQueue, func(i, j int) bool {
+		// If two requests have the same timestamp, sort alphabetically by truck ID
+		if p.requestQueue[i].Lamport == p.requestQueue[j].Lamport {
+			return p.requestQueue[i].TruckID < p.requestQueue[j].TruckID
+		}
+		// Otherwise, sort by timestamp (smaller = earlier = first)
+		return p.requestQueue[i].Lamport < p.requestQueue[j].Lamport
+	})
+
+	// Step 7: Decide if this truck can use water RIGHT NOW
+	granted := false
+	// Two conditions must be true:
+	// 1. Nobody is currently using water (currentUser == "")
+	// 2. This truck is first in the sorted queue
+	if p.currentUser == "" && p.requestQueue[0].TruckID == req.TruckID {
+		granted = true                     // Yes! They can use water
+		p.currentUser = req.TruckID        // Mark them as the current user
+		p.requestQueue = p.requestQueue[1:] // Remove them from queue (they're using it now)
+		fmt.Printf("✅ Granted to %s\n", req.TruckID)
+	} else {
+		// Either water is busy OR someone else is ahead in queue
+		fmt.Printf("⏳ Queued %s (current user: %s)\n", req.TruckID, p.currentUser)
+	}
+	
+	// Step 8: UNLOCK! Other functions can now access the queue
+	p.mu.Unlock()
+
+	// Step 9: Increase our clock because we're about to SEND a message
+	responseTime := p.clock.TickSend()
+	
+	// Step 10: Create the response message
+	response := PumpResponse{
+		Msg:     "Request processed",
+		Lamport: responseTime, // Include our current timestamp
+		Granted: granted,      // Tell them if they got water or not
+	}
+
+	// Step 11: Convert response to JSON and send it back to the truck
+	responseData, _ := json.Marshal(response)
+	m.Respond(responseData) // This sends the response back through NATS
+}
 
 // StartPumpServer starts a NATS server and listens for water requests
 func StartPumpServer() error {

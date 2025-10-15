@@ -151,3 +151,33 @@ func releaseWater(nc *nats.Conn, truckID string, clock *Lamport) {
 	
 	// Now the pump knows we're done and can give water to the next truck!
 }
+
+func sendStatusUpdate(nc *nats.Conn, truckID string, clock *Lamport, action string, payload string) {
+	// This is the OLD behavior - just send a status message without mutual exclusion
+	// Used for MOVE and STATUS actions that don't need water
+	
+	// Step 1: Increase clock (SEND event)
+	ts := clock.TickSend()
+	
+	// Step 2: Create the action message
+	out := TruckAction{
+		TruckID: truckID,
+		Action:  action,  // "MOVE" or "STATUS"
+		Payload: payload, // The original message text
+		Lamport: ts,
+	}
+	
+	// Step 3: Send it to pump
+	data, _ := json.Marshal(out)
+	resp, err := nc.Request("water_request", data, 2*time.Second)
+	if err != nil {
+		clock.TickRecv(0)
+		return
+	}
+	
+	// Step 4: Update clock with pump's response
+	var ack PumpResponse
+	if err := json.Unmarshal(resp.Data, &ack); err == nil {
+		clock.TickRecv(ack.Lamport)
+	}
+}

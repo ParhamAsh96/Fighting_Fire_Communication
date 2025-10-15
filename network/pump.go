@@ -108,6 +108,67 @@ func (p *Pump) handleWaterRequest(m *nats.Msg) {
 	m.Respond(responseData) // This sends the response back through NATS
 }
 
+
+func (p *Pump) handleWaterRelease(m *nats.Msg) {
+	// Step 1: Parse the release message (which truck is done?)
+	var release struct {
+		TruckID string `json:"truckId"`
+		Lamport int    `json:"lamport"`
+	}
+	
+	if err := json.Unmarshal(m.Data, &release); err != nil {
+		return // Can't parse? Ignore it
+	}
+
+	// Step 2: Update our clock (we RECEIVED a message)
+	p.clock.TickRecv(release.Lamport)
+	
+	// Step 3: Print so we can see what's happening
+	fmt.Printf("💧 %s released water (L=%d)\n", release.TruckID, release.Lamport)
+
+	// Step 4: LOCK! We're about to change who's using water
+	p.mu.Lock()
+	
+	// Step 5: Check if this truck was actually the current user
+	if p.currentUser == release.TruckID {
+		p.currentUser = "" // Mark water as free (nobody using it)
+		
+		// Step 6: Is anyone waiting in the queue?
+		if len(p.requestQueue) > 0 {
+			// Yes! Give water to the first person in queue
+			next := p.requestQueue[0]        // Get the first truck in queue
+			p.requestQueue = p.requestQueue[1:] // Remove them from queue
+			p.currentUser = next.TruckID     // They're now the current user
+			
+			fmt.Printf("✅ Granted to %s (from queue)\n", next.TruckID)
+			
+			// Step 7: Send a notification to that truck saying "your turn!"
+			// We use a personal channel for each truck: "water_grant.Truck1", etc.
+			responseTime := p.clock.TickSend()
+			notification := PumpResponse{
+				Msg:     "Water granted",
+				Lamport: responseTime,
+				Granted: true,
+			}
+			notifData, _ := json.Marshal(notification)
+			// Publish to their personal channel so they know to proceed
+			p.nc.Publish(fmt.Sprintf("water_grant.%s", next.TruckID), notifData)
+		}
+	}
+	
+	// Step 8: UNLOCK!
+	p.mu.Unlock()
+
+	// Step 9: Send acknowledgment back to the truck that released
+	responseTime := p.clock.TickSend()
+	ack := PumpResponse{
+		Msg:     "Release acknowledged",
+		Lamport: responseTime,
+	}
+	ackData, _ := json.Marshal(ack)
+	m.Respond(ackData)
+}
+
 // StartPumpServer starts a NATS server and listens for water requests
 func StartPumpServer() error {
 	// Connect to the NATS server

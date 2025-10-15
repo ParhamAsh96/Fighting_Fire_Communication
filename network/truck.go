@@ -35,6 +35,15 @@ func StartTruck(truckID string, msgChan <-chan string) error {
 		// Example: Move toward the fire location
 	})
 
+    // Subscribe to our personal water grant channel
+    nc.Subscribe(fmt.Sprintf("water_grant.%s", truckID), func(m *nats.Msg) {
+        var grant PumpResponse
+        if err := json.Unmarshal(m.Data, &grant); err == nil {
+            clock.TickRecv(grant.Lamport)
+            fmt.Printf("[%s] ✅ Received water grant notification (L=%d)\n", truckID, grant.Lamport)
+	}
+})
+
 	// Send water requests to the "water_request" subject (existing functionality)
 for raw := range msgChan {
     // Figure out the kind of action from the text.

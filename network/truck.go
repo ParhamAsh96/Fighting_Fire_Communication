@@ -1,10 +1,7 @@
 package network
 
 import (
-	"encoding/json"
 	"fmt"
-	"log"
-	"time"
 
 	"github.com/nats-io/nats.go"
 )
@@ -46,44 +43,18 @@ for raw := range msgChan {
         action = "EXTINGUISH"
     }
 
-    // We are about to SEND → turn the knob +1 and remember the number.
-    ts := clock.TickSend()
-
-    // Pack our message with the clock number.
-    out := TruckAction{
-        TruckID: truckID,
-        Action:  action,
-        Payload: raw,
-        Lamport: ts,
-    }
-
-    data, err := json.Marshal(out) // put it in a neat JSON box
-    if err != nil {
-        log.Printf("[%s] marshal error: %v", truckID, err)
-        clock.TickRecv(0) // still count a “receive-like” step
-        continue
-    }
-
-    // request/reply to the pump (same subject as before)
-    resp, err := nc.Request("water_request", data, 2*time.Second)
-    if err != nil {
-        log.Printf("[%s] request error: %v", truckID, err)
-        clock.TickRecv(0)
-        continue
-    }
-
-    // Try to read remote timestamp (if the pump sent JSON).
-    var ack struct {
-        Msg     string `json:"msg"`
-        Lamport int    `json:"lamport"`
-    }
-    if err := json.Unmarshal(resp.Data, &ack); err == nil {
-        clock.TickRecv(ack.Lamport)
-        fmt.Printf("[%s] sent L=%d • recv L'=%d • %s\n", truckID, ts, ack.Lamport, ack.Msg)
+    // Step 2: If this is an EXTINGUISH action, we need water!
+    // So we use the mutual exclusion protocol
+    if action == "EXTINGUISH" {
+        requestWaterWithMutex(nc, truckID, clock)  // Ask for water (might wait in queue)
+        // ... the truck would do extinguishing work here ...
+        releaseWater(nc, truckID, clock)           // Tell pump we're done with water
     } else {
-        clock.TickRecv(0)
-        fmt.Printf("[%s] sent L=%d • recv %s\n", truckID, ts, string(resp.Data))
-    	}
-	}
-	return nil
+        // For other actions (MOVE, STATUS), just send a regular update
+        // No need for water, so no mutual exclusion needed
+        sendStatusUpdate(nc, truckID, clock, action, raw)
+    }
+}
+
+    return nil
 }

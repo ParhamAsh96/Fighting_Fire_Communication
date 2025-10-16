@@ -1,125 +1,147 @@
-# 🔥 Fighting Forest Fires Simulation Comminucation
+🔥 Fighting Forest Fires Simulation — Decentralized Trucks
 
-Simulate firetrucks battling forest fires on a **20×20 grid** in Go. Trucks communicate with a **central pump** via NATS to request water and fight fires autonomously.
+Simulate firetrucks battling forest fires on a 20×20 grid in Go. Trucks communicate directly with each other using NATS to coordinate water usage and fight fires autonomously, without a single central pump.
 
----
+⚙️ Features (Current Version)
 
-## ⚙️ Features (Current Version)
+Grid & Fires
 
-* **Grid & Fires**
+20×20 cells
 
-  * 20×20 cells              
-  * Fires can **ignite** and **grow** if unattended          
-  * Fire spreads only if no truck nearby         
-* **Firetrucks**         
+Fires can ignite randomly and grow if unattended
 
-  * Start at **grid center**             
-  * Move randomly until they find a fire        
-  * Stop moving when on fire and extinguish it       
-* **Water Supply**          
+Fire spreads only if no truck is nearby
 
-  * Shared per timestep            
-  * Trucks request water from pump             
-  * Only available water granted; resets each step         
-* **NATS Communication**          
+Firetrucks
 
-  * Pump acknowledges water requests            
-  * Trucks report actions automatically          
-* **Console Output**       
+Start at grid center
 
-  * `.` → empty         
-  * `🔥` → fire           
-  * `🚒` → truck            
-  * `🧯` → truck on fire        
+Move randomly until they detect a fire
 
----
+Stop moving on fire and attempt extinguishing
 
-## 📂 Project Structure
+Water Supply
 
-```
-fighting_fire_communication/       
-├─ main.go             # Simulation entry point         
-├─ grid/      
-│  ├─ grid.go          # Grid, cells, fire logic       
-│  ├─ firetruck.go     # Truck movement & extinguishing      
-│  ├─ water.go         # Shared water supply       
-│  ├─ simulation.go    # Simulation loop       
-├─ network/           
-│  ├─ pump.go          # TCP pump server           
-│  ├─ truck.go         # TCP truck client              
-```
+Each truck requests water before extinguishing
 
----
+Mutual exclusion ensures only one truck uses water per location at a time
 
-## 🏃‍♂️ Running the Project
+Lamport timestamps enforce fairness in water access
 
+Decentralized NATS Communication
+
+Trucks subscribe to fire_updates to detect fires
+
+Trucks send water requests via truck_requests and reply via truck_replies
+
+Each truck grants or defers water requests based on Lamport clock
+
+Optional central pump can still be used
+
+Console Output
+
+. → empty
+
+🔥 → fire
+
+🚒 → truck
+
+🧯 → truck on fire
+
+[TruckX] 📨 Sent water request (L=…) → water request sent
+
+[TruckX] 💧 Entering critical section → truck is using water
+
+[TruckX] 💧 Released water → truck finished
+
+📂 Project Structure
+fighting_fire_communication/
+├─ main.go                 # Simulation entry point
+├─ grid/
+│  ├─ grid.go              # Grid, cells, fire logic
+│  ├─ firetruck.go         # Truck movement & extinguishing
+│  ├─ water.go             # Shared water supply per timestep
+│  ├─ simulation.go        # Simulation loop
+├─ network/
+│  ├─ lamport.go           # Lamport clock
+│  ├─ fire_update.go       # Fire update struct
+│  ├─ fire_update_publisher.go # Publishes fire events to trucks
+│  ├─ truck.go             # Decentralized truck client logic
+│  ├─ pump.go              # Optional centralized pump
 
 🏃‍♂️ Running the Project
-1️⃣ Start NATS Server (with Docker)
-
-To run NATS as a Docker container, execute the following command:
-
-```bash
+1️⃣ Start NATS Server (Docker)
 docker run -p 4222:4222 nats:latest
-```
-
-This will start the NATS server on port 4222. Once this is running, your pump and truck clients will be able to communicate using NATS.
 
 
-### 2️⃣ Start Pump(NATS-based)
+This will start NATS on port 4222.
 
-```bash
+2️⃣ Start Pump (Optional)
 go run . pump
-```
 
-Starts the **NATS pump server** for trucks to connect.
 
-### 3️⃣ Run Truck Clients (Optional)
+Starts the centralized NATS pump server (for backward compatibility or testing).
 
-```bash
+3️⃣ Run Truck Clients (Decentralized)
 go run . truck
-```
 
-Sends messages to the pump manually (for testing).
 
-### 4️⃣ Run Simulation
+Starts 8 trucks in decentralized mode
 
-```bash
+Trucks coordinate water access using Lamport clocks and Ricart-Agrawala mutual exclusion
+
+Fires are automatically extinguished once trucks enter critical section
+
+4️⃣ Run Simulation Locally
 go run .
-```
-
-* Fires spawn and grow over time
-* Trucks move randomly and fight fires
-* Console shows **grid state** and pump messages
-
----
-
-## ⏱ Simulation Example
-
-```
-. . . . .. . . . . . 
-. . . . 🔥 . . . . . 
-. . . 🚒 . . . . . . 
-. . . . .. . . . . . 
-```
-
-* `🔥` = fire
-* `🚒` = truck
-* Trucks stop on fire and report water usage to pump
-
----
-
-## 🚀 Next Steps
-
-* Implement **NATS Publish-Subscribe Channels**
-* Add **Lamport timestamps** to ensure fair water distribution
-* Design **truck coordination strategies**
-
----
-
-## ⚠️ Notes
-
-* Current trucks **move randomly**; no naming or advanced strategy yet
-* Simulation speed is adjustable via `Simulation.Delay` in `main.go`
 
 
+Fires spawn and grow over time
+
+Trucks move randomly and fight fires
+
+Console shows grid state, truck logs, and fire updates
+
+⏱ Simulation Example
+.  .  .  .  .  .  .  .  .  .  
+.  .  🔥 .  .  .  .  .  .  .  
+.  .  🚒 .  .  .  .  .  .  .  
+.  .  .  .  .  .  .  .  .  .  
+
+
+🔥 = fire
+
+🚒 = truck
+
+Trucks automatically request and use water in decentralized coordination
+
+Example truck log:
+
+[Truck1] 📨 Sent water request (L=3)
+[Truck2] 📨 Sent water request (L=4)
+[Truck1] 💧 Entering critical section (water granted)
+[Truck1] 💧 Released water
+
+🚀 Key Algorithms
+
+Decentralized Mutual Exclusion (Ricart-Agrawala)
+
+Trucks request permission to use water from all other trucks
+
+Use Lamport timestamps to determine request order
+
+Only grant water to the truck with earliest timestamp
+
+Fire Spread
+
+Fires grow if no truck is nearby
+
+Randomly ignite new fires each step
+
+⚠️ Notes
+
+Simulation speed is adjustable via Simulation.Delay in main.go
+
+Trucks log every water request and usage
+
+Pump is optional; decentralized trucks can operate without it

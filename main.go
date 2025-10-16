@@ -43,7 +43,7 @@ func main() {
 	// Default mode: Run the local grid simulation
 	go runFireUpdatePublisher() // Run fire updates in a separate goroutine
 
-	sim := grid.NewSimulation(8, 700*time.Millisecond)
+	sim := grid.NewSimulation(8, 200*time.Millisecond)
 	sim.Run(100)
 }
 

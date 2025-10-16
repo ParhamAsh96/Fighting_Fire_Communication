@@ -118,7 +118,7 @@ func (t *Firetruck) ExtinguishFire(g Grid, ws *WaterSupply) string {
 			cell.FireIntensity = 0
 		}
 		if waterGiven > 0 {
-			return fmt.Sprintf("Fire at location (%d, %d) with intensity: %d", t.X, t.Y, waterNeeded)
+			return fmt.Sprintf("Fire_%d_%d intensity %d", t.X, t.Y, cell.FireIntensity)
 		}
 	}
 	return ""

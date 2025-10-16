@@ -87,6 +87,6 @@ func (s *Simulation) printSummary() {
 			}
 		}
 	}
-	fmt.Printf("🔥 Fires: %d | 🚒 Trucks on fire: %d | 💧 Water left: %d\n",
-		fires, trucksOnFire, s.Water.Remaining)
+	fmt.Printf("🔥 Fires: %d | 🚒 Trucks on fire: %d\n",
+		fires, trucksOnFire)
 }

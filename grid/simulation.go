@@ -50,10 +50,9 @@ func (s *Simulation) StepOnce() {
 	}
 
 	// Move trucks randomly and extinguish fires
-	directions := []string{"N", "S", "E", "W"}
+
 	for i := range s.Trucks {
-		dir := directions[rand.Intn(len(directions))]
-		s.Trucks[i].Move(dir, s.Grid)
+		s.Trucks[i].Move(s.Grid)
 		s.Trucks[i].ExtinguishFire(s.Grid, s.Water)
 	}
 

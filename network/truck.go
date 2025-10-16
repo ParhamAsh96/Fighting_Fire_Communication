@@ -26,48 +26,58 @@ func StartTruck(truckID string, msgChan <-chan string) error {
 
 	clock := NewLamport()
 
-	// Subscribe to the "fire_updates" channel to receive fire updates
-	nc.Subscribe("fire_updates", func(m *nats.Msg) {
-		// Print the received fire update
-		fmt.Printf("[%s] Received fire update: %s\n", truckID, string(m.Data))
+	// Subscribe to fire updates
+	_, err = nc.Subscribe("fire_updates", func(m *nats.Msg) {
+		var fire FireUpdate
+		if err := json.Unmarshal(m.Data, &fire); err != nil {
+			fmt.Println("Error parsing fire update:", err)
+			return
+		}
 
-		// Here, you can add logic for the truck to react (e.g., move toward the fire)
-		// Example: Move toward the fire location
+		// Print one line per fire update
+		fmt.Printf("[%s] Received fire update: %s at (%d,%d) intensity %d\n",
+			truckID, fire.FireID, fire.X, fire.Y, fire.Intensity)
 	})
-
-    // Subscribe to our personal water grant channel
-    nc.Subscribe(fmt.Sprintf("water_grant.%s", truckID), func(m *nats.Msg) {
-        var grant PumpResponse
-        if err := json.Unmarshal(m.Data, &grant); err == nil {
-            clock.TickRecv(grant.Lamport)
-            fmt.Printf("[%s] ✅ Received water grant notification (L=%d)\n", truckID, grant.Lamport)
+	if err != nil {
+		return fmt.Errorf("failed to subscribe to fire_updates: %v", err)
 	}
-})
 
-	// Send water requests to the "water_request" subject (existing functionality)
-for raw := range msgChan {
-    // Figure out the kind of action from the text.
-    action := "STATUS"
-    if len(raw) >= 4 && raw[:4] == "MOVE" {
-        action = "MOVE"
-    } else if len(raw) >= 10 && raw[:10] == "EXTINGUISH" {
-        action = "EXTINGUISH"
-    }
+	// Subscribe to personal water grant channel
+	_, err = nc.Subscribe(fmt.Sprintf("water_grant.%s", truckID), func(m *nats.Msg) {
+		var grant PumpResponse
+		if err := json.Unmarshal(m.Data, &grant); err != nil {
+			fmt.Println("Error parsing water grant:", err)
+			return
+		}
+		clock.TickRecv(grant.Lamport)
+		fmt.Printf("[%s] ✅ Received water grant notification (L=%d)\n", truckID, grant.Lamport)
+	})
+	if err != nil {
+		return fmt.Errorf("failed to subscribe to water_grant.%s: %v", truckID, err)
+	}
 
-    // Step 2: If this is an EXTINGUISH action, we need water!
-    // So we use the mutual exclusion protocol
-    if action == "EXTINGUISH" {
-        requestWaterWithMutex(nc, truckID, clock)  // Ask for water (might wait in queue)
-        // ... the truck would do extinguishing work here ...
-        releaseWater(nc, truckID, clock)           // Tell pump we're done with water
-    } else {
-        // For other actions (MOVE, STATUS), just send a regular update
-        // No need for water, so no mutual exclusion needed
-        sendStatusUpdate(nc, truckID, clock, action, raw)
-    }
-}
+	// Handle outgoing truck actions in a separate goroutine
+	go func() {
+		for raw := range msgChan {
+			action := "STATUS"
+			if len(raw) >= 4 && raw[:4] == "MOVE" {
+				action = "MOVE"
+			} else if len(raw) >= 10 && raw[:10] == "EXTINGUISH" {
+				action = "EXTINGUISH"
+			}
 
-    return nil
+			if action == "EXTINGUISH" {
+				requestWaterWithMutex(nc, truckID, clock)
+				// extinguishing work here...
+				releaseWater(nc, truckID, clock)
+			} else {
+				sendStatusUpdate(nc, truckID, clock, action, raw)
+			}
+		}
+	}()
+
+	// Keep the truck running
+	select {}
 }
 
 func requestWaterWithMutex(nc *nats.Conn, truckID string, clock *Lamport) bool {

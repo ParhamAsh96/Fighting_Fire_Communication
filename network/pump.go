@@ -6,6 +6,7 @@ import (
 	"log"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/nats-io/nats.go"
 )
@@ -81,13 +82,13 @@ func (p *Pump) handleWaterRequest(m *nats.Msg) {
 	// 1. Nobody is currently using water (currentUser == "")
 	// 2. This truck is first in the sorted queue
 	if p.currentUser == "" && p.requestQueue[0].TruckID == req.TruckID {
-		granted = true                     // Yes! They can use water
-		p.currentUser = req.TruckID        // Mark them as the current user
-		p.requestQueue = p.requestQueue[1:] // Remove them from queue (they're using it now)
-		fmt.Printf("✅ Granted to %s\n", req.TruckID)
+	granted = true
+	p.currentUser = req.TruckID
+	p.requestQueue = p.requestQueue[1:]
+	fmt.Printf("✅ ACCEPTED: %s | L=%d | Time=%s\n", req.TruckID, req.Lamport, time.Now().Format("15:04:05"))
 	} else {
-		// Either water is busy OR someone else is ahead in queue
-		fmt.Printf("⏳ Queued %s (current user: %s)\n", req.TruckID, p.currentUser)
+	fmt.Printf("❌ DENIED: %s | L=%d | Time=%s | Reason: %s\n", req.TruckID, req.Lamport, time.Now().Format("15:04:05"), 
+		func() string { if p.currentUser != "" { return "water in use" } else { return "earlier request ahead" } }())
 	}
 	
 	// Step 8: UNLOCK! Other functions can now access the queue
@@ -140,7 +141,7 @@ func (p *Pump) handleWaterRelease(m *nats.Msg) {
 			p.requestQueue = p.requestQueue[1:] // Remove them from queue
 			p.currentUser = next.TruckID     // They're now the current user
 			
-			fmt.Printf("✅ Granted to %s (from queue)\n", next.TruckID)
+			fmt.Printf("✅ ACCEPTED (from queue): %s | L=%d | Time=%s\n", next.TruckID, next.Lamport, time.Now().Format("15:04:05"))
 			
 			// Step 7: Send a notification to that truck saying "your turn!"
 			// We use a personal channel for each truck: "water_grant.Truck1", etc.

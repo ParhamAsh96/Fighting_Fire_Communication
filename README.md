@@ -40,19 +40,19 @@ Simulate firetrucks battling forest fires on a **20×20 grid** in Go. Trucks com
 
 ## 📂 Project Structure
 
-fighting_fire_communication/
-├─ main.go # Simulation entry point
-├─ grid/
-│ ├─ grid.go # Grid, cells, fire logic
-│ ├─ firetruck.go # Truck movement & extinguishing
-│ ├─ water.go # Shared water supply per timestep
-│ ├─ simulation.go # Simulation loop
-├─ network/
-│ ├─ lamport.go # Lamport clock
-│ ├─ fire_update.go # Fire update struct
-│ ├─ fire_update_publisher.go # Publishes fire events to trucks
-│ ├─ truck.go # Decentralized truck client logic
-│ ├─ pump.go # Optional centralized pump
+fighting_fire_communication/        
+├─ main.go # Simulation entry point       
+├─ grid/                              
+│ ├─ grid.go # Grid, cells, fire logic            
+│ ├─ firetruck.go # Truck movement & extinguishing           
+│ ├─ water.go # Shared water supply per timestep                
+│ ├─ simulation.go # Simulation loop                  
+├─ network/                       
+│ ├─ lamport.go # Lamport clock           
+│ ├─ fire_update.go # Fire update struct                         
+│ ├─ fire_update_publisher.go # Publishes fire events to trucks                  
+│ ├─ truck.go # Decentralized truck client logic                  
+│ ├─ pump.go # Optional centralized pump                      
 
 yaml
 Copy code

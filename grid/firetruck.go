@@ -108,7 +108,7 @@ func (t *Firetruck) Move(g Grid) {
 }
 
 // Fire extinguishing + communication
-func (t *Firetruck) ExtinguishFire(g Grid, ws *WaterSupply) {
+func (t *Firetruck) ExtinguishFire(g Grid, ws *WaterSupply) string {
 	cell := &g[t.X][t.Y]
 	if cell.FireIntensity > 0 {
 		waterNeeded := cell.FireIntensity
@@ -118,14 +118,10 @@ func (t *Firetruck) ExtinguishFire(g Grid, ws *WaterSupply) {
 			cell.FireIntensity = 0
 		}
 		if waterGiven > 0 {
-			msg := fmt.Sprintf("Truck %d used %d water at (%d,%d)", t.ID, waterGiven, t.X, t.Y)
-			fmt.Println(msg)
-			// 🔵 Send a message to the pump
-			if t.MsgChan != nil {
-				t.MsgChan <- msg
-			}
+			return fmt.Sprintf("Fire at location (%d, %d) with intensity: %d", t.X, t.Y, waterNeeded)
 		}
 	}
+	return ""
 }
 
 // TCP connection setup

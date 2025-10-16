@@ -1,7 +1,6 @@
 package grid
 
 import (
-	"fighting_fire_communication/network" // Import the network package to call PublishFireUpdates
 	"fmt"
 	"math/rand"
 	"time"
@@ -33,36 +32,30 @@ func NewSimulation(numTrucks int, delay time.Duration) *Simulation {
 func (s *Simulation) StepOnce() {
 	fmt.Printf("\n--- Step %d ---\n", s.Step)
 
-	// Ignite random fires
 	s.Grid.IgniteRandomFires()
 
-	// Send fire updates for each fire in the grid
-	for x := 0; x < GridSize; x++ {
-		for y := 0; y < GridSize; y++ {
-			if s.Grid[x][y].FireIntensity > 0 {
-				// Publish fire update to NATS
-				err := network.PublishFireUpdates(x, y, s.Grid[x][y].FireIntensity)
-				if err != nil {
-					fmt.Println("Error sending fire update:", err)
-				}
-			}
-		}
-	}
-
-	// Move trucks randomly and extinguish fires
+	fireReports := make(map[string]bool) // ✅ keep only unique messages
 
 	for i := range s.Trucks {
 		s.Trucks[i].Move(s.Grid)
-		s.Trucks[i].ExtinguishFire(s.Grid, s.Water)
+		msg := s.Trucks[i].ExtinguishFire(s.Grid, s.Water)
+		if msg != "" {
+			fireReports[msg] = true
+		}
 	}
 
-	// Spread fires and reset water
 	s.Grid.SpreadAndGrowFires()
 	s.Water.Reset()
 
-	// Print grid
+	// ✅ Print grid first
 	PrintGrid(s.Grid)
 
+	// ✅ Then print unique fire reports (one per location)
+	for msg := range fireReports {
+		fmt.Printf("[localhost:9000] Received fire update: %s\n", msg)
+	}
+
+	s.printSummary()
 	s.Step++
 }
 

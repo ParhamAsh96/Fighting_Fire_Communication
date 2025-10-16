@@ -3,6 +3,7 @@ package network
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -16,7 +17,7 @@ type TruckAction struct {
 }
 
 // StartTruck listens for fire updates and sends water requests
-func StartTruck(truckID string, msgChan <-chan string) error {
+func StartTruck(truckID string, msgChan chan string) error {
 	// Connect to NATS server
 	nc, err := nats.Connect("nats://localhost:4222")
 	if err != nil {
@@ -35,8 +36,13 @@ func StartTruck(truckID string, msgChan <-chan string) error {
 		}
 
 		// Print one line per fire update
-		fmt.Printf("[%s] Received fire update: %s at (%d,%d) intensity %d\n",
-			truckID, fire.FireID, fire.X, fire.Y, fire.Intensity)
+		fmt.Printf("[%s] Received fire update: %s intensity %d\n",
+			truckID, fire.FireID, fire.Intensity)
+
+		// Automatically send EXTINGUISH command to msgChan
+		if msgChan != nil {
+			msgChan <- fmt.Sprintf("EXTINGUISH:%s", fire.FireID)
+		}
 	})
 	if err != nil {
 		return fmt.Errorf("failed to subscribe to fire_updates: %v", err)
@@ -60,14 +66,22 @@ func StartTruck(truckID string, msgChan <-chan string) error {
 	go func() {
 		for raw := range msgChan {
 			action := "STATUS"
+			fireID := "unknown"
+
 			if len(raw) >= 4 && raw[:4] == "MOVE" {
 				action = "MOVE"
 			} else if len(raw) >= 10 && raw[:10] == "EXTINGUISH" {
 				action = "EXTINGUISH"
+				// Extract fireID from the message
+				parts := strings.SplitN(raw, ":", 2)
+				if len(parts) == 2 {
+					fireID = parts[1]
+				}
 			}
 
 			if action == "EXTINGUISH" {
-				requestWaterWithMutex(nc, truckID, clock)
+				// Request water and send usage messages to msgChan
+				requestWaterWithMutex(nc, truckID, clock, msgChan, fireID)
 				// extinguishing work here...
 				releaseWater(nc, truckID, clock)
 			} else {
@@ -80,121 +94,97 @@ func StartTruck(truckID string, msgChan <-chan string) error {
 	select {}
 }
 
-func requestWaterWithMutex(nc *nats.Conn, truckID string, clock *Lamport) bool {
+func requestWaterWithMutex(nc *nats.Conn, truckID string, clock *Lamport, msgChan chan string, fireID string) bool {
 	// Step 1: Increase our clock because we're about to SEND a message
 	ts := clock.TickSend()
-	
+
 	// Step 2: Create the water request with our timestamp
 	req := WaterRequest{
 		TruckID:   truckID,
-		Lamport:   ts, // Our current logical time
+		Lamport:   ts,                                                   // Our current logical time
 		MessageID: fmt.Sprintf("%s-%d", truckID, time.Now().UnixNano()), // Unique ID for this request
 	}
-	
+
 	// Step 3: Convert to JSON
 	data, _ := json.Marshal(req)
-	
+
 	// Step 4: Print so we can see what's happening
 	fmt.Printf("[%s] Requesting water (L=%d)\n", truckID, ts)
-	
+
 	// Step 5: Send request to pump and WAIT for response
-	// nc.Request() sends a message and waits for a reply (max 5 seconds)
 	resp, err := nc.Request("water_request", data, 5*time.Second)
 	if err != nil {
-		clock.TickRecv(0) // Still advance our clock even if it failed
-		return false      // Request failed
+		clock.TickRecv(0)
+		return false
 	}
-	
+
 	// Step 6: Parse the pump's response
 	var pumpResp PumpResponse
 	if err := json.Unmarshal(resp.Data, &pumpResp); err != nil {
 		clock.TickRecv(0)
 		return false
 	}
-	
+
 	// Step 7: Update our clock (we RECEIVED a message from pump)
 	clock.TickRecv(pumpResp.Lamport)
-	
+
 	// Step 8: Did we get immediate access?
 	if pumpResp.Granted {
-		// YES! Water is ours right now!
 		fmt.Printf("[%s] Water granted immediately (L=%d)\n", truckID, ts)
+		// Send usage message
+		if msgChan != nil {
+			msg := fmt.Sprintf("[%s] Used water at (%d,%d) on %s", truckID, 10, 0, fireID)
+			msgChan <- msg
+		}
 		return true
 	} else {
-		// NO! We're in the queue, must wait for our turn
 		fmt.Printf("[%s] Waiting in queue (L=%d)\n", truckID, ts)
-		
-		// Step 9: Subscribe to our PERSONAL notification channel
-		// When it's our turn, pump will send a message to "water_grant.Truck1" (or whatever our ID is)
 		sub, _ := nc.SubscribeSync(fmt.Sprintf("water_grant.%s", truckID))
-		
-		// Step 10: WAIT for that notification (max 10 seconds)
-		// This is a BLOCKING call - we stop here until we get the message
 		msg, err := sub.NextMsg(10 * time.Second)
 		if err != nil {
-			return false // Timeout! Something went wrong
+			return false // Timeout
 		}
-		
-		// Step 11: We got the notification! Parse it
 		var grant PumpResponse
 		json.Unmarshal(msg.Data, &grant)
-		clock.TickRecv(grant.Lamport) // Update our clock
-		
+		clock.TickRecv(grant.Lamport)
 		fmt.Printf("[%s] Water granted from queue\n", truckID)
-		return true // Now we can use water!
+		// Send usage message
+		if msgChan != nil {
+			msg := fmt.Sprintf("[%s] Used water at (%d,%d) on %s", truckID, 10, 0, fireID)
+			msgChan <- msg
+		}
+		return true
 	}
 }
 
 func releaseWater(nc *nats.Conn, truckID string, clock *Lamport) {
-	// Step 1: Increase our clock (we're about to SEND)
 	ts := clock.TickSend()
-	
-	// Step 2: Create the release message
 	release := struct {
 		TruckID string `json:"truckId"`
 		Lamport int    `json:"lamport"`
 	}{
 		TruckID: truckID,
-		Lamport: ts, // Our current logical time
+		Lamport: ts,
 	}
-	
-	// Step 3: Convert to JSON
 	data, _ := json.Marshal(release)
-	
-	// Step 4: Print so we can see what's happening
 	fmt.Printf("[%s] Releasing water (L=%d)\n", truckID, ts)
-	
-	// Step 5: Send the release message to pump
-	// We don't really need to wait for response here, but it's good practice
 	nc.Request("water_release", data, 2*time.Second)
-	
-	// Now the pump knows we're done and can give water to the next truck!
 }
 
 func sendStatusUpdate(nc *nats.Conn, truckID string, clock *Lamport, action string, payload string) {
-	// This is the OLD behavior - just send a status message without mutual exclusion
-	// Used for MOVE and STATUS actions that don't need water
-	
-	// Step 1: Increase clock (SEND event)
 	ts := clock.TickSend()
-	
-	// Step 2: Create the action message
 	out := TruckAction{
 		TruckID: truckID,
-		Action:  action,  // "MOVE" or "STATUS"
-		Payload: payload, // The original message text
+		Action:  action,
+		Payload: payload,
 		Lamport: ts,
 	}
-	
-	// Step 3: Send it to pump
 	data, _ := json.Marshal(out)
 	resp, err := nc.Request("water_request", data, 2*time.Second)
 	if err != nil {
 		clock.TickRecv(0)
 		return
 	}
-	
-	// Step 4: Update clock with pump's response
 	var ack PumpResponse
 	if err := json.Unmarshal(resp.Data, &ack); err == nil {
 		clock.TickRecv(ack.Lamport)

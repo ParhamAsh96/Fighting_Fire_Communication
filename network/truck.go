@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync" // <-- ADDED: For dynamic truck list protection
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -29,16 +30,27 @@ type ReplyMessage struct {
 	TruckID string `json:"truckId"`
 }
 
+// NEW: Registration Message structure
+type RegistrationMessage struct {
+	TruckID string `json:"truckId"`
+	Lamport int    `json:"lamport"`
+}
+
 // ---------------------------
-// StartTruck — decentralised fire truck node
+// StartTruck — decentralised fire truck node (UPDATED)
 // ---------------------------
 
 func StartTruck(truckID string, msgChan chan string) error {
 	// Truck-level decentralised state
 	var requesting bool
-	var replyCount int
 	var deferredReplies []string
-	knownTrucks := []string{"Truck1", "Truck2", "Truck3", "Truck4", "Truck5", "Truck6", "Truck7", "Truck8"}
+
+	// --- UPDATED: Dynamic Truck List and Mutex ---
+	knownTrucksMap := make(map[string]struct{})
+	var trucksMu sync.Mutex
+	knownTrucksMap[truckID] = struct{}{} // Add self
+	// --- NEW: Channel to signal a reply has arrived ---
+	replySignal := make(chan struct{}, 8)
 
 	// Connect to NATS server
 	nc, err := nats.Connect("nats://localhost:4222")
@@ -50,10 +62,38 @@ func StartTruck(truckID string, msgChan chan string) error {
 	clock := NewLamport()
 
 	// ---------------------------
+	// Truck Registration (NEW)
+	// ---------------------------
+
+	// 1. Send registration (Announcement)
+	ts := clock.TickSend()
+	reg := RegistrationMessage{TruckID: truckID, Lamport: ts}
+	data, _ := json.Marshal(reg)
+	nc.Publish("truck_registrations", data)
+	fmt.Printf("[%s] 📣 Announcing presence (L=%d)\n", truckID, ts)
+
+	// 2. Subscribe to incoming registrations
+	nc.Subscribe("truck_registrations", func(m *nats.Msg) {
+		var regMsg RegistrationMessage
+		json.Unmarshal(m.Data, &regMsg)
+		if regMsg.TruckID == truckID {
+			return
+		}
+		clock.TickRecv(regMsg.Lamport)
+
+		trucksMu.Lock()
+		if _, exists := knownTrucksMap[regMsg.TruckID]; !exists {
+			knownTrucksMap[regMsg.TruckID] = struct{}{}
+			fmt.Printf("[%s] 🤝 Discovered new truck: %s. Total active: %d\n", truckID, regMsg.TruckID, len(knownTrucksMap))
+		}
+		trucksMu.Unlock()
+	})
+
+	// ---------------------------
 	// Mutual exclusion messaging
 	// ---------------------------
 
-	// Handle incoming water requests from other trucks
+	// Handle incoming water requests from other trucks (No change in logic)
 	nc.Subscribe("truck_requests", func(m *nats.Msg) {
 		var req RequestMessage
 		json.Unmarshal(m.Data, &req)
@@ -73,18 +113,22 @@ func StartTruck(truckID string, msgChan chan string) error {
 		}
 	})
 
-	// Handle replies from other trucks
+	// Handle replies from other trucks (UPDATED to use channel signal)
 	nc.Subscribe("truck_replies", func(m *nats.Msg) {
 		var rep ReplyMessage
 		json.Unmarshal(m.Data, &rep)
 		if rep.TruckID == truckID {
 			return
 		}
-		replyCount++
+		// --- Signal on the channel ---
+		select {
+		case replySignal <- struct{}{}:
+		default:
+		}
 	})
 
 	// ---------------------------
-	// Fire updates
+	// Fire updates (No change in logic)
 	// ---------------------------
 
 	_, err = nc.Subscribe("fire_updates", func(m *nats.Msg) {
@@ -107,7 +151,7 @@ func StartTruck(truckID string, msgChan chan string) error {
 	}
 
 	// ---------------------------
-	// Outgoing action handler
+	// Outgoing action handler (UPDATED to use dynamic list snapshot)
 	// ---------------------------
 
 	go func() {
@@ -126,10 +170,19 @@ func StartTruck(truckID string, msgChan chan string) error {
 			}
 
 			if action == "EXTINGUISH" {
+				// --- Get a dynamic snapshot of active trucks ---
+				trucksMu.Lock()
+				currentKnownTrucks := make([]string, 0, len(knownTrucksMap))
+				for id := range knownTrucksMap {
+					currentKnownTrucks = append(currentKnownTrucks, id)
+				}
+				trucksMu.Unlock()
+				// --------------------------------------------------
+
 				// Decentralised coordination: request & release water
 				requestWaterWithMutex(
 					nc, truckID, clock, msgChan, fireID,
-					knownTrucks, &requesting, &replyCount, &deferredReplies,
+					currentKnownTrucks, &requesting, &deferredReplies, replySignal,
 				)
 			} else {
 				sendStatusUpdate(nc, truckID, clock, action, raw)
@@ -141,7 +194,7 @@ func StartTruck(truckID string, msgChan chan string) error {
 }
 
 // ---------------------------
-// Mutual exclusion algorithm
+// Mutual exclusion algorithm (UPDATED with Timeout and Majority Rule)
 // ---------------------------
 
 func requestWaterWithMutex(
@@ -150,33 +203,81 @@ func requestWaterWithMutex(
 	clock *Lamport,
 	msgChan chan string,
 	fireID string,
-	knownTrucks []string,
+	knownTrucks []string, // Snapshot of currently known trucks
 	requesting *bool,
-	replyCount *int,
 	deferredReplies *[]string,
+	replySignal chan struct{},
 ) bool {
+	// Drain the reply channel of any stale signals
+	for len(replySignal) > 0 {
+		<-replySignal
+	}
+
 	*requesting = true
-	*replyCount = 0
+
+	// Total expected replies is the number of OTHER trucks
+	expectedReplies := len(knownTrucks) - 1
+	if expectedReplies < 0 {
+		expectedReplies = 0
+	}
+
 	ts := clock.TickSend()
 
 	req := RequestMessage{TruckID: truckID, Lamport: ts}
 	data, _ := json.Marshal(req)
 	nc.Publish("truck_requests", data)
-	fmt.Printf("[%s] 📨 Sent water request (L=%d)\n", truckID, ts)
+	fmt.Printf("[%s] 📨 Sent water request (L=%d). Expecting %d replies.\n", truckID, ts, expectedReplies)
 
-	// Wait for all replies
-	for *replyCount < len(knownTrucks)-1 {
-		time.Sleep(100 * time.Millisecond)
+	// Initialize variables before any goto
+	repliesReceived := 0
+	timeout := 3 * time.Second
+
+	// If only one truck is active, enter immediately
+	if expectedReplies == 0 {
+		goto criticalSection
 	}
 
+	// --- Wait for replies with a timeout (Robustness) ---
+	for repliesReceived < expectedReplies {
+		select {
+		case <-replySignal:
+			// A reply arrived successfully
+			repliesReceived++
+		case <-time.After(timeout):
+			// TIMEOUT! A truck failed or is delayed.
+			fmt.Printf("[%s] ⚠️ Timeout: Only received %d/%d replies. Testing Majority Rule.\n",
+				truckID, repliesReceived, expectedReplies)
+
+			// Robustness Policy: Check for Majority (N/2 + 1 replies)
+			// repliesReceived * 2 > expectedReplies means majority of peers replied.
+			if repliesReceived*2 > expectedReplies {
+				fmt.Printf("[%s] ⏩ Majority received (%d/%d). Breaking wait to proceed.\n", truckID, repliesReceived, expectedReplies)
+				goto criticalSection
+			}
+
+			// If not a majority, we fail to acquire the resource.
+			fmt.Printf("[%s] ❌ Failed to acquire water access. Not enough replies received.\n", truckID)
+			*requesting = false
+			return false
+		}
+	}
+
+criticalSection:
 	fmt.Printf("[%s] 💧 Entering critical section (water granted)\n", truckID)
-	time.Sleep(1 * time.Second) // simulate water use
+
+	// Simulate water use and advance Lamport time
+	waterUseTime := 1
+	time.Sleep(time.Duration(waterUseTime) * time.Second)
+	clock.AdvanceTime(waterUseTime) // Use the new method to reflect time spent
 
 	*requesting = false
-	for range *deferredReplies {
+
+	// Process deferred replies and release
+	for _, deferredTruckID := range *deferredReplies {
 		rep := ReplyMessage{TruckID: truckID}
 		data, _ := json.Marshal(rep)
 		nc.Publish("truck_replies", data)
+		fmt.Printf("[%s] Replied to deferred request from %s\n", truckID, deferredTruckID)
 	}
 	*deferredReplies = nil
 
@@ -190,7 +291,7 @@ func requestWaterWithMutex(
 }
 
 // ---------------------------
-// Support functions
+// Support functions (No change needed)
 // ---------------------------
 
 func releaseWater(nc *nats.Conn, truckID string, clock *Lamport) {

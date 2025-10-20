@@ -19,8 +19,9 @@ func InitializeTrucks(num int, g Grid) []Firetruck {
 	center := GridSize / 2
 	trucks := make([]Firetruck, num)
 	for i := 0; i < num; i++ {
+		truckID := fmt.Sprintf("Truck%d", i+1) // Generate unique NATS ID (e.g., Truck1)
 		trucks[i] = Firetruck{ID: i + 1, X: center, Y: center}
-		trucks[i].StartConnection() // <-- start TCP connection immediately
+		trucks[i].StartConnection(truckID) // <-- Pass the unique ID
 	}
 	g[center][center].HasTruck = true
 	return trucks
@@ -121,13 +122,14 @@ func (t *Firetruck) ExtinguishFire(g Grid, ws *WaterSupply) string {
 	return ""
 }
 
-// TCP connection setup
-func (t *Firetruck) StartConnection() {
+// Refactored: TCP connection setup to use NATS and TruckID
+func (t *Firetruck) StartConnection(truckID string) { // <-- Accept truckID
 	t.MsgChan = make(chan string)
 	go func() {
-		err := network.StartTruck("localhost:9000", t.MsgChan)
+		// Pass the unique NATS truck ID to StartTruck
+		err := network.StartTruck(truckID, t.MsgChan)
 		if err != nil {
-			fmt.Println("❌ Truck", t.ID, "connection error:", err)
+			fmt.Println("❌ Truck", truckID, "connection error:", err) // Use the truck ID
 		}
 	}()
 }

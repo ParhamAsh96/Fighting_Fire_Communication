@@ -132,3 +132,8 @@ Simulation speed is adjustable via Simulation.Delay in main.go
 Trucks log every water request and usage
 
 Pump is optional; decentralized trucks can operate without it
+
+**### Add Robustness to Handle Truck Failures and Delays **
+
+Robustness: Water access requests now include a timeout mechanism (3 seconds) to handle failed or delayed peer trucks.
+Dynamic Discovery: Trucks register on startup to maintain a dynamic list of active peers, ensuring accurate coordination even if trucks fail or join late.

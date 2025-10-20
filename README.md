@@ -1,93 +1,139 @@
-# fighting_fire_communication
+# 🔥 Fighting Forest Fires Simulation — Decentralized Trucks
 
+Simulate firetrucks battling forest fires on a **20×20 grid** in Go. Trucks communicate **directly with each other** using NATS to coordinate water usage and fight fires autonomously, without a single central pump.
 
+---
 
-## Getting started
+## ⚙️ Features (Current Version)
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+### Grid & Fires
+- 20×20 cells  
+- Fires can **ignite randomly** and **grow** if unattended  
+- Fire spreads only if no truck is nearby  
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+### Firetrucks
+- Start at **grid center**  
+- Move randomly until they detect a fire  
+- Stop moving on fire and attempt extinguishing  
 
-## Add your files
+### Water Supply
+- Each truck **requests water** before extinguishing  
+- **Mutual exclusion** ensures only one truck uses water per location at a time  
+- **Lamport timestamps** enforce fairness in water access  
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+### Decentralized NATS Communication
+- Trucks subscribe to `fire_updates` to detect fires  
+- Trucks send water requests via `truck_requests` and reply via `truck_replies`  
+- Each truck grants or defers water requests based on Lamport clock  
+- Optional central pump can still be used  
 
-```
-cd existing_repo
-git remote add origin https://git.chalmers.se/sepehrse/fighting_fire_communication.git
-git branch -M main
-git push -uf origin main
-```
+### Console Output
+- `.` → empty  
+- `🔥` → fire  
+- `🚒` → truck  
+- `🧯` → truck on fire  
+- `[TruckX] 📨 Sent water request (L=…)` → water request sent  
+- `[TruckX] 💧 Entering critical section` → truck is using water  
+- `[TruckX] 💧 Released water` → truck finished  
 
-## Integrate with your tools
+---
 
-- [ ] [Set up project integrations](https://git.chalmers.se/sepehrse/fighting_fire_communication/-/settings/integrations)
+## 📂 Project Structure
 
-## Collaborate with your team
+fighting_fire_communication/        
+├─ main.go # Simulation entry point       
+├─ grid/                              
+│ ├─ grid.go # Grid, cells, fire logic            
+│ ├─ firetruck.go # Truck movement & extinguishing           
+│ ├─ water.go # Shared water supply per timestep                
+│ ├─ simulation.go # Simulation loop                  
+├─ network/                       
+│ ├─ lamport.go # Lamport clock           
+│ ├─ fire_update.go # Fire update struct                         
+│ ├─ fire_update_publisher.go # Publishes fire events to trucks                  
+│ ├─ truck.go # Decentralized truck client logic                  
+│ ├─ pump.go # Optional centralized pump                      
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+yaml
+Copy code
 
-## Test and Deploy
+---
 
-Use the built-in continuous integration in GitLab.
+## 🏃‍♂️ Running the Project
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+### 1️⃣ Start NATS Server (Docker)
 
-***
+```bash
+docker run -p 4222:4222 nats:latest
+This will start NATS on port 4222.
 
-# Editing this README
+2️⃣ Start Pump (Optional)
+bash
+Copy code
+go run . pump
+Starts the centralized NATS pump server (for backward compatibility or testing).
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+3️⃣ Run Truck Clients (Decentralized)
+bash
+Copy code
+go run . truck
+Starts 8 trucks in decentralized mode
 
-## Suggestions for a good README
+Trucks coordinate water access using Lamport clocks and Ricart-Agrawala mutual exclusion
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+Fires are automatically extinguished once trucks enter critical section
 
-## Name
-Choose a self-explaining name for your project.
+4️⃣ Run Simulation Locally
+bash
+Copy code
+go run .
+Fires spawn and grow over time
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+Trucks move randomly and fight fires
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+Console shows grid state, truck logs, and fire updates
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+⏱️ Simulation Example
+Copy code
+.  .  .  .  .  .  .  .  .  .
+.  .  🔥 .  .  .  .  .  .  .
+.  .  🚒 .  .  .  .  .  .  .
+.  .  .  .  .  .  .  .  .  .
+🔥 = fire
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+🚒 = truck
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+Trucks automatically request and use water in decentralized coordination
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+Example truck log:
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+scss
+Copy code
+[Truck1] 📨 Sent water request (L=3)
+[Truck2] 📨 Sent water request (L=4)
+[Truck1] 💧 Entering critical section (water granted)
+[Truck1] 💧 Released water
+🚀 Key Algorithms
+Decentralized Mutual Exclusion (Ricart-Agrawala)
+Trucks request permission to use water from all other trucks
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+Use Lamport timestamps to determine request order
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+Only grant water to the truck with earliest timestamp
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+Fire Spread
+Fires grow if no truck is nearby
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+Randomly ignite new fires each step
 
-## License
-For open source projects, say how it is licensed.
+⚠️ Notes
+Simulation speed is adjustable via Simulation.Delay in main.go
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Trucks log every water request and usage
+
+Pump is optional; decentralized trucks can operate without it
+
+**### Add Robustness to Handle Truck Failures and Delays **
+
+Robustness: Water access requests now include a timeout mechanism (3 seconds) to handle failed or delayed peer trucks.
+Dynamic Discovery: Trucks register on startup to maintain a dynamic list of active peers, ensuring accurate coordination even if trucks fail or join late.

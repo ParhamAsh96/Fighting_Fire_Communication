@@ -16,22 +16,16 @@
 # This specific template is located at:
 # https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/ci/templates/Getting-Started.gitlab-ci.yml
 
+image: golang:1.23
+
 stages:
   - build
   - verify
 
 variables:
-  GO_VERSION: "1.23"
-  GOPATH: "$CI_PROJECT_DIR/go"
   GOCACHE: "$CI_PROJECT_DIR/.cache/go-build"
 
 before_script:
-  - echo "Using Go version $GO_VERSION"
-  - apt-get update -y
-  - apt-get install -y wget git
-  - wget https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz
-  - tar -C /usr/local -xzf go${GO_VERSION}.linux-amd64.tar.gz
-  - export PATH=$PATH:/usr/local/go/bin
   - go version
   - go mod tidy
 

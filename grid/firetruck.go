@@ -50,10 +50,7 @@ func (t *Firetruck) Move(g Grid) {
 				case intensity <= 10:
 					visRange = 2
 				default:
-					visRange = (intensity + 4) % 5
-					if visRange == 0 {
-						visRange = 1
-					}
+					visRange = (intensity-1)/5 + 1
 				}
 
 				// Check if in same row or column and within visible distance
